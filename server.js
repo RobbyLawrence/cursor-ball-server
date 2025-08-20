@@ -5,15 +5,15 @@ import { Server } from "socket.io";
 const app = express();
 const server = http.createServer(app);
 
-// Allow your UTK page to connect (tighten origin to your exact path if desired)
+// Allow UTK static origin to connect (tighten if desired)
 const io = new Server(server, {
   cors: {
     origin: ["https://web.eecs.utk.edu"],
-    methods: ["GET","POST"]
+    methods: ["GET", "POST"]
   }
 });
 
-// Simulation constants (match single-player feel)
+// Sim constants
 const TICK_HZ = 60;
 const DT = 1 / TICK_HZ;
 const ACCEL = 1400; // px/s^2
@@ -22,16 +22,23 @@ const REST  = 0.6;  // wall restitution
 const R     = 16;   // ball radius
 const WORLD = { w: 1280, h: 720 };
 
-const players = new Map(); // id -> {x,y,vx,vy,tx,ty}
+const players = new Map(); // id -> {x,y,vx,vy,tx,ty,color}
+
+function randomColor() {
+  const hue = Math.floor(Math.random() * 360);
+  return `hsl(${hue}, 80%, 60%)`;
+}
 
 function addPlayer(id) {
   players.set(id, {
-    x: Math.random() * (WORLD.w - 2*R) + R,
-    y: Math.random() * (WORLD.h - 2*R) + R,
+    x: Math.random() * (WORLD.w - 2 * R) + R,
+    y: Math.random() * (WORLD.h - 2 * R) + R,
     vx: 0, vy: 0,
-    tx: WORLD.w / 2, ty: WORLD.h / 2
+    tx: WORLD.w / 2, ty: WORLD.h / 2,
+    color: randomColor()
   });
 }
+
 function removePlayer(id) { players.delete(id); }
 
 io.on("connection", (socket) => {
@@ -41,7 +48,6 @@ io.on("connection", (socket) => {
   socket.on("cursor", ({ x, y }) => {
     const p = players.get(socket.id);
     if (p) {
-      // clamp to world
       p.tx = Math.max(0, Math.min(WORLD.w, x));
       p.ty = Math.max(0, Math.min(WORLD.h, y));
     }
@@ -56,7 +62,7 @@ function applyForces(p) {
   const ax = (dx / dist) * ACCEL;
   const ay = (dy / dist) * ACCEL;
 
-  // integrate velocity
+  // integrate velocity (semi-implicit Euler)
   p.vx += ax * DT; p.vy += ay * DT;
 
   // exponential drag
@@ -66,11 +72,11 @@ function applyForces(p) {
   // integrate position
   p.x += p.vx * DT; p.y += p.vy * DT;
 
-  // wall collisions
-  if (p.x - R < 0)        { p.x = R;            p.vx =  Math.abs(p.vx) * REST; }
-  if (p.x + R > WORLD.w)  { p.x = WORLD.w - R;  p.vx = -Math.abs(p.vx) * REST; }
-  if (p.y - R < 0)        { p.y = R;            p.vy =  Math.abs(p.vy) * REST; }
-  if (p.y + R > WORLD.h)  { p.y = WORLD.h - R;  p.vy = -Math.abs(p.vy) * REST; }
+  // walls
+  if (p.x - R < 0)        { p.x = R;           p.vx =  Math.abs(p.vx) * REST; }
+  if (p.x + R > WORLD.w)  { p.x = WORLD.w - R; p.vx = -Math.abs(p.vx) * REST; }
+  if (p.y - R < 0)        { p.y = R;           p.vy =  Math.abs(p.vy) * REST; }
+  if (p.y + R > WORLD.h)  { p.y = WORLD.h - R; p.vy = -Math.abs(p.vy) * REST; }
 }
 
 function resolveBallBall() {
@@ -109,8 +115,9 @@ setInterval(() => {
   players.forEach(applyForces);
   resolveBallBall();
 
+  // include color per player
   const snapshot = [];
-  players.forEach((p, id) => snapshot.push({ id, x: p.x, y: p.y }));
+  players.forEach((p, id) => snapshot.push({ id, x: p.x, y: p.y, color: p.color }));
   io.emit("state", snapshot);
 }, 1000 / TICK_HZ);
 
