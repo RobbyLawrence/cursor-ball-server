@@ -1,0 +1,12 @@
+{
+  "name": "cursor-ball",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4",
+    "socket.io": "^4"
+  }
+}
+
